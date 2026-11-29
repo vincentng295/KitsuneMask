@@ -82,6 +82,7 @@ impl MagiskD {
         }
     }
 
+    #[allow(dead_code)]
     pub fn uid_granted_root(&self, mut uid: i32) -> bool {
         if uid == AID_ROOT {
             return true;

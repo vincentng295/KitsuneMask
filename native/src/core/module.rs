@@ -5,17 +5,13 @@ use crate::mount::setup_module_mount;
 use crate::resetprop::load_prop_file;
 use base::{
     DirEntry, Directory, FsPathBuilder, LoggedResult, OsResult, ResultExt, SilentLogExt, Utf8CStr,
-    Utf8CStrBuf, Utf8CString, WalkResult, clone_attr, cstr, debug, error, info, libc, raw_cstr,
-    warn,
+    Utf8CStrBuf, Utf8CString, WalkResult, clone_attr, cstr, debug, error, info, warn,
 };
 use nix::fcntl::OFlag;
 use nix::mount::MsFlags;
 use nix::unistd::UnlinkatFlags;
 use std::collections::BTreeMap;
-use std::os::fd::IntoRawFd;
 use std::path::{Component, Path};
-use std::ptr;
-use std::sync::atomic::Ordering;
 
 const MAGISK_BIN_INJECT_PARTITIONS: [&Utf8CStr; 4] = [
     cstr!("/system/"),

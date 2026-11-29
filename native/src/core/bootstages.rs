@@ -17,7 +17,6 @@ use nix::fcntl::OFlag;
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
-use std::sync::atomic::Ordering;
 
 bitflags! {
     #[derive(Default)]
