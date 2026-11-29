@@ -146,17 +146,12 @@ impl MagiskD {
 
         if safe_mode {
             info!("* Safe mode triggered");
-            // Disable all modules and zygisk so next boot will be clean
+            // Disable all modules so next boot will be clean
             disable_modules();
-            self.set_db_setting(DbEntryKey::ZygiskConfig, 0).log_ok();
             return true;
         }
 
         exec_common_scripts(cstr!("post-fs-data"));
-        self.zygisk_enabled.store(
-            self.get_db_setting(DbEntryKey::ZygiskConfig) != 0,
-            Ordering::Release,
-        );
         initialize_denylist();
         self.handle_modules();
         clean_mounts();
@@ -192,9 +187,6 @@ impl MagiskD {
         }
 
         setup_preinit_dir();
-        if self.zygisk_enabled.load(Ordering::Relaxed) {
-            self.zygisk.lock().reset(true);
-        }
     }
 
     pub fn boot_stage_handler(&self, client: UnixStream, code: RequestCode) {

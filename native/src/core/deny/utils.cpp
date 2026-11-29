@@ -343,11 +343,9 @@ int enable_deny() {
 
         denylist_enforced = true;
 
-        if (!MagiskD::Get().zygisk_enabled()) {
-            if (new_daemon_thread(&logcat)) {
-                denylist_enforced = false;
-                return DenyResponse::ERROR;
-            }
+        if (new_daemon_thread(&logcat)) {
+            denylist_enforced = false;
+            return DenyResponse::ERROR;
         }
 
         // On Android Q+, also kill blastula pool and all app zygotes
@@ -401,13 +399,4 @@ bool is_deny_target(int uid, string_view process) {
         }
     }
     return false;
-}
-
-void update_deny_flags(int uid, rust::Str process, uint32_t &flags) {
-    if (is_deny_target(uid, { process.begin(), process.end() })) {
-        flags |= +ZygiskStateFlags::ProcessOnDenyList;
-    }
-    if (denylist_enforced) {
-        flags |= +ZygiskStateFlags::DenyListEnforced;
-    }
 }

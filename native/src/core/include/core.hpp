@@ -22,7 +22,6 @@ inline int connect_daemon(RequestCode req) {
 
 // Multi-call entrypoints
 int su_client_main(int argc, char *argv[]);
-int zygisk_main(int argc, char *argv[]);
 
 struct ModuleInfo;
 

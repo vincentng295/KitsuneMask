@@ -12,7 +12,7 @@ use crate::ffi::SuRequest;
 use crate::socket::Encodable;
 use base::derive::Decodable;
 use daemon::{MagiskD, connect_daemon_for_cxx};
-use logging::{android_logging, zygisk_close_logd, zygisk_get_logd, zygisk_logging};
+use logging::android_logging;
 use magisk::magisk_main;
 use mount::revert_unmount;
 use resetprop::{get_prop, resetprop_main};
@@ -23,7 +23,6 @@ use std::mem::ManuallyDrop;
 use std::ops::DerefMut;
 use std::os::fd::FromRawFd;
 use su::{get_pty_num, pump_tty};
-use zygisk::zygisk_should_load_module;
 
 pub type ThreadEntry = extern "C" fn(usize) -> usize;
 unsafe extern "C" {
@@ -45,7 +44,6 @@ mod selinux;
 mod socket;
 mod su;
 mod thread;
-mod zygisk;
 
 #[allow(clippy::needless_lifetimes)]
 #[cxx::bridge]
@@ -64,7 +62,6 @@ pub mod ffi {
         DENYLIST,
         SQLITE_CMD,
         REMOVE_MODULES,
-        ZYGISK,
 
         _STAGE_BARRIER_,
 
@@ -88,7 +85,6 @@ pub mod ffi {
         SuMultiuserMode,
         SuMntNs,
         DenylistConfig,
-        ZygiskConfig,
         BootloopCount,
     }
 
@@ -109,23 +105,6 @@ pub mod ffi {
 
     struct ModuleInfo {
         name: String,
-        z32: i32,
-        z64: i32,
-    }
-
-    #[repr(i32)]
-    enum ZygiskRequest {
-        GetInfo,
-        ConnectCompanion,
-        GetModDir,
-    }
-
-    #[repr(u32)]
-    enum ZygiskStateFlags {
-        ProcessGrantedRoot = 0x00000001,
-        ProcessOnDenyList = 0x00000002,
-        DenyListEnforced = 0x40000000,
-        ProcessIsMagiskApp = 0x80000000,
     }
 
     #[derive(Decodable)]
@@ -187,11 +166,7 @@ pub mod ffi {
 
     extern "Rust" {
         fn android_logging();
-        fn zygisk_logging();
-        fn zygisk_close_logd();
-        fn zygisk_get_logd() -> i32;
         fn revert_unmount(pid: i32);
-        fn zygisk_should_load_module(flags: u32) -> bool;
         fn send_fd(socket: i32, fd: i32) -> bool;
         fn recv_fd(socket: i32) -> i32;
         fn recv_fds(socket: i32) -> Vec<i32>;
@@ -220,7 +195,6 @@ pub mod ffi {
     extern "Rust" {
         type MagiskD;
         fn sdk_int(&self) -> i32;
-        fn zygisk_enabled(&self) -> bool;
         fn get_db_setting(&self, key: DbEntryKey) -> i32;
         #[cxx_name = "set_db_setting"]
         fn set_db_setting_for_cxx(&self, key: DbEntryKey, value: i32) -> bool;

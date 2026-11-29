@@ -66,8 +66,6 @@ impl SePolicy {
             allow(["domain"], [file],
                 ["file", "dir", "fifo_file", "chr_file", "lnk_file", "sock_file"], all);
 
-            // Only allow zygote to open log pipe
-            allow(["zygote"], [log], ["fifo_file"], ["open", "read"]);
             // Allow all processes to output logs
             allow(["domain"], [log], ["fifo_file"], ["write"]);
 
@@ -98,13 +96,13 @@ impl SePolicy {
             allow(["domain"], [proc], ["fifo_file"], ["write", "read", "open", "getattr"]);
 
             // Allow these processes to access MagiskSU and output logs
-            allow(["zygote", "shell", "platform_app",
+            allow(["shell", "platform_app",
                 "system_app", "priv_app", "untrusted_app", "untrusted_app_all"],
                 [proc], ["unix_stream_socket"], ["connectto", "getopt"]);
 
             // Let selected domains access tmpfs files
-            // For tmpfs overlay on 2SI, Zygisk on lower Android versions and AVD scripts
-            allow(["init", "zygote", "shell"], ["tmpfs"], ["file"], all);
+            // For tmpfs overlay on 2SI and AVD scripts
+            allow(["init", "shell"], ["tmpfs"], ["file"], all);
 
             // Allow magiskinit daemon to log to kmsg
             allow(["kernel"], ["rootfs", "tmpfs"], ["chr_file"], ["write"]);
@@ -124,12 +122,6 @@ impl SePolicy {
 
             // Let init run stuffs
             allow(["init"], [proc], ["process"], all);
-
-            // Zygisk rules
-            allow(["zygote"], ["zygote"], ["process"], ["execmem"]);
-            allow(["domain"], [proc], ["memfd_file"], ["getattr", "read", "write", "map", "execute"]);
-            allow(["zygote"], ["fs_type"], ["filesystem"], ["unmount"]);
-            allow(["system_server"], ["system_server"], ["process"], ["execmem"]);
 
             // Shut llkd up
             dontaudit(["llkd"], [proc], ["process"], ["ptrace"]);
