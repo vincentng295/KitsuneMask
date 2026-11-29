@@ -81,7 +81,7 @@ int denylist_cli(rust::Vec<rust::String> &args);
 void denylist_handler(int client);
 void initialize_denylist();
 void scan_deny_apps();
-bool is_deny_target(int uid, std::string_view process);
+bool is_deny_target(int uid, std::string_view process, int max_len = 1024);
 void revert_unmount(int pid = -1) noexcept;
 void update_deny_flags(int uid, rust::Str process, uint32_t &flags);
 

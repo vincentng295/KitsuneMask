@@ -55,8 +55,7 @@ static void update_app_id(int app_id, const string &pkg, bool remove) {
 // Leave /proc fd opened as we're going to read from it repeatedly
 static DIR *procfp;
 
-template<class F>
-static void crawl_procfs(const F &fn) {
+void crawl_procfs(const std::function<bool(int)> &fn) {
     rewinddir(procfp);
     dirent *dp;
     int pid;
@@ -65,6 +64,17 @@ static void crawl_procfs(const F &fn) {
         if (pid > 0 && !fn(pid))
             break;
     }
+}
+
+static void *proc_monitor_entry(void *) {
+    proc_monitor();
+    return nullptr;
+}
+
+void rescan_apps() {
+    LOGD("denylist: rescanning apps\n");
+    mutex_guard lock(data_lock);
+    scan_deny_apps();
 }
 
 static bool str_eql(string_view a, string_view b) { return a == b; }
@@ -343,16 +353,11 @@ int enable_deny() {
 
         denylist_enforced = true;
 
-        if (new_daemon_thread(&logcat)) {
+        // Hide Magisk by tracing zygote with ptrace and reverting
+        // mounts of every listed process right after it is forked
+        if (new_daemon_thread(&proc_monitor_entry)) {
             denylist_enforced = false;
             return DenyResponse::ERROR;
-        }
-
-        // On Android Q+, also kill blastula pool and all app zygotes
-        if (SDK_INT >= 29) {
-            kill_process("usap32", true);
-            kill_process("usap64", true);
-            kill_process<&proc_context_match>("u:r:app_zygote:s0", true);
         }
     }
 
@@ -363,6 +368,8 @@ int enable_deny() {
 int disable_deny() {
     if (denylist_enforced.exchange(false)) {
         LOGI("* Disable DenyList\n");
+        if (monitor_thread != (pthread_t) -1)
+            pthread_kill(monitor_thread, SIGTERMTHRD);
     }
     MagiskD::Get().set_db_setting(DbEntryKey::DenylistConfig, false);
     return DenyResponse::OK;
@@ -375,7 +382,7 @@ void initialize_denylist() {
     }
 }
 
-bool is_deny_target(int uid, string_view process) {
+bool is_deny_target(int uid, string_view process, int max_len) {
     mutex_guard lock(data_lock);
     if (!ensure_data())
         return false;
@@ -384,6 +391,8 @@ bool is_deny_target(int uid, string_view process) {
     if (app_id >= 90000) {
         if (auto it = pkg_to_procs.find(ISOLATED_MAGIC); it != pkg_to_procs.end()) {
             for (const auto &s : it->second) {
+                if (s.length() > max_len && process.length() > max_len && s.starts_with(process))
+                    return true;
                 if (process.starts_with(s))
                     return true;
             }
@@ -394,9 +403,28 @@ bool is_deny_target(int uid, string_view process) {
         if (it == app_id_to_pkgs.end())
             return false;
         for (const auto &pkg : it->second) {
-            if (pkg_to_procs.find(pkg)->second.count(process))
+            const auto &procs = pkg_to_procs.find(pkg)->second;
+            if (procs.count(process))
                 return true;
+            for (const auto &s : procs) {
+                if (s.length() > max_len && process.length() > max_len && s.starts_with(process))
+                    return true;
+            }
         }
+    }
+    return false;
+}
+
+bool is_uid_on_list(int uid) {
+    mutex_guard lock(data_lock);
+    if (!app_id_to_pkgs_ || !pkg_to_procs_)
+        return false;
+    auto it = app_id_to_pkgs.find(to_app_id(uid));
+    if (it == app_id_to_pkgs.end())
+        return false;
+    for (const auto &pkg : it->second) {
+        if (auto p = pkg_to_procs.find(pkg); p != pkg_to_procs.end() && !p->second.empty())
+            return true;
     }
     return false;
 }
