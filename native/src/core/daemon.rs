@@ -9,7 +9,7 @@ use crate::ffi::{
     scan_deny_apps, set_nice_name,
 };
 use crate::logging::{android_logging, magisk_logging, setup_logfile, start_log_daemon};
-use crate::module::remove_modules;
+use crate::module::{SuMountState, remove_modules};
 use crate::package::TrackedFile;
 use crate::resetprop::{get_prop, set_prop};
 use crate::selinux::restore_tmpcon;
@@ -57,6 +57,7 @@ pub struct MagiskD {
     pub manager_info: Mutex<TrackedFile>,
     pub boot_stage_lock: Mutex<BootState>,
     pub module_list: OnceLock<Vec<ModuleInfo>>,
+    pub su_mount: Mutex<SuMountState>,
     pub cached_su_info: AtomicArc<SuInfo>,
     pub sdk_int: i32,
     pub is_emulator: bool,
@@ -115,6 +116,7 @@ impl MagiskD {
                 info!("** zygote restarted");
                 self.prune_su_access();
                 scan_deny_apps();
+                self.disable_unmount_su();
             }
             RequestCode::SQLITE_CMD => {
                 self.db_exec_for_cli(client).ok();

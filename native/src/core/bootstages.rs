@@ -171,6 +171,7 @@ impl MagiskD {
     fn boot_complete(&self) {
         setup_logfile();
         info!("** boot-complete triggered");
+        self.enable_mount_su();
 
         // At this point it's safe to create the folder
         let secure_dir = cstr!(SECURE_DIR);

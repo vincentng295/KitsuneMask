@@ -5,12 +5,13 @@ use crate::mount::setup_module_mount;
 use crate::resetprop::load_prop_file;
 use base::{
     DirEntry, Directory, FsPathBuilder, LoggedResult, OsResult, ResultExt, SilentLogExt, Utf8CStr,
-    Utf8CStrBuf, Utf8CString, WalkResult, clone_attr, cstr, debug, error, info, warn,
+    Utf8CStrBuf, Utf8CString, WalkResult, clone_attr, cstr, debug, error, info, parse_mount_info,
+    warn,
 };
 use nix::fcntl::OFlag;
-use nix::mount::MsFlags;
+use nix::mount::{MsFlags, mount};
 use nix::unistd::UnlinkatFlags;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 const MAGISK_BIN_INJECT_PARTITIONS: [&Utf8CStr; 4] = [
@@ -22,6 +23,41 @@ const MAGISK_BIN_INJECT_PARTITIONS: [&Utf8CStr; 4] = [
 
 const SECONDARY_READ_ONLY_PARTITIONS: [&Utf8CStr; 3] =
     [cstr!("/vendor"), cstr!("/product"), cstr!("/system_ext")];
+
+const SECONDARY_PARTITION_NAMES: [&str; 3] = ["vendor", "product", "system_ext"];
+
+// Additional supported partitions without a /system/<part> symlink. Modules can only
+// target these through the `MODDIR/root/<partition>` mount API.
+const EXTRA_PARTITIONS: [&str; 19] = [
+    "odm",
+    "vendor_dlkm",
+    "odm_dlkm",
+    "prism",
+    "optics",
+    "oem",
+    "apex",
+    // my_* partitions
+    "my_custom",
+    "my_engineering",
+    "my_heytap",
+    "my_manifest",
+    "my_preload",
+    "my_product",
+    "my_region",
+    "my_stock",
+    "my_version",
+    "my_company",
+    "my_carrier",
+    "my_bigball",
+];
+
+/// State of the dynamically mounted MagiskSU
+#[derive(Default)]
+pub struct SuMountState {
+    enabled: bool,
+    // Mount points created by mount_su
+    targets: Vec<String>,
+}
 
 type FsNodeMap = BTreeMap<String, FsNode>;
 
@@ -116,6 +152,17 @@ impl ModulePaths<'_> {
             real: PathTracker::from(real),
             module: PathTracker::from(module),
             module_mnt: PathTracker::from(module_mnt),
+        }
+    }
+
+    // For the `MODDIR/root/<partition>` API, real = "/<partition>",
+    // module = "/data/adb/modules/{module}/root/<partition>"
+    fn append_root_part(&mut self, part: &str) -> ModulePaths<'_> {
+        let sub = format!("root/{part}");
+        ModulePaths {
+            real: self.real.append(part),
+            module: self.module.append(&sub),
+            module_mnt: self.module_mnt.append(&sub),
         }
     }
 
@@ -313,6 +360,7 @@ impl FsNode {
                     // Transitioning from non-tmpfs to tmpfs, we need to actually mount the
                     // worker dir to dest after all children are committed.
                     bind_mount("move", path.worker(), path.real(), true);
+                    path.real().set_mount_shared(false).log_ok();
                 } else {
                     for (name, node) in children {
                         let path = path.append(name);
@@ -607,6 +655,7 @@ fn for_each_module(mut func: impl FnMut(&DirEntry) -> LoggedResult<()>) -> Logge
 
 pub fn disable_modules() {
     for_each_module(|e| {
+        clean_early_mount(e.name().as_str());
         let dir = e.open_as_dir()?;
         dir.open_as_file_at(
             cstr!("disable"),
@@ -628,6 +677,7 @@ fn run_uninstall_script(module_name: &Utf8CStr) {
 
 pub fn remove_modules() {
     for_each_module(|e| {
+        clean_early_mount(e.name().as_str());
         let dir = e.open_as_dir()?;
         if dir.contains_path(cstr!("uninstall.sh")) {
             run_uninstall_script(e.name());
@@ -698,8 +748,107 @@ impl MagiskD {
         self.module_list.set(modules).ok();
     }
 
+    pub fn su_mounted(&self) -> bool {
+        self.su_mount.lock().enabled
+    }
+
+    // Mount MagiskSU (su, resetprop, etc.) into PATH. This is done after boot completes
+    // so Magisk is not visible to anything started early (e.g. zygote).
+    pub fn enable_mount_su(&self) {
+        let mut state = self.su_mount.lock();
+        if state.enabled {
+            return;
+        }
+        info!("* Mount MagiskSU");
+        state.targets = self.mount_su();
+        state.enabled = true;
+    }
+
+    // Undo enable_mount_su(), used when zygote restarts
+    pub fn disable_unmount_su(&self) {
+        let mut state = self.su_mount.lock();
+        if !state.enabled {
+            return;
+        }
+        info!("* Unmount MagiskSU");
+        // Deeper mount points were sorted last, unmount them first
+        for mut target in state.targets.drain(..).rev() {
+            Utf8CStr::from_string(&mut target).unmount().ok();
+        }
+        state.enabled = false;
+    }
+
+    fn mount_su(&self) -> Vec<String> {
+        // Nothing to inject if Magisk binaries are already available in PATH
+        if get_magisk_tmp() == "/sbin" && get_path_env().split(':').any(|s| s == "/sbin") {
+            return Vec::new();
+        }
+
+        fn magisk_mounts() -> BTreeSet<String> {
+            parse_mount_info("self")
+                .into_iter()
+                .filter(|info| info.source == "magisk")
+                .map(|info| info.target)
+                .collect()
+        }
+        let before = magisk_mounts();
+
+        let mut worker_buf = cstr::buf::default();
+        worker_buf
+            .append_path(get_magisk_tmp())
+            .append_path(WORKERDIR);
+        let worker = worker_buf.as_utf8_cstr();
+
+        // Stack a clean tmpfs on top of the worker dir, it is dropped afterwards.
+        // Mounts made out of it stay alive without the worker.
+        if mount(
+            Some("magisk"),
+            worker,
+            Some("tmpfs"),
+            MsFlags::empty(),
+            Some("mode=755"),
+        )
+        .is_err()
+        {
+            warn!("mount_su: unable to mount worker tmpfs");
+            return Vec::new();
+        }
+        worker.set_mount_private(false).log_ok();
+
+        let mut system = FsNode::new_dir();
+        inject_magisk_bins(&mut system, self.is_emulator);
+
+        let mut buf1 = cstr::buf::dynamic(256);
+        let mut buf2 = cstr::buf::dynamic(256);
+        let mut paths = MountPaths::new(&mut buf1, &mut buf2);
+        system.commit(paths.append("system"), true).log_ok();
+
+        worker.unmount().ok();
+
+        let tmp = get_magisk_tmp();
+        let mut targets: Vec<String> = magisk_mounts()
+            .difference(&before)
+            .filter(|t| !Path::new(t).starts_with(tmp.as_str()))
+            .cloned()
+            .collect();
+        // Sorted: parents come before their children
+        targets.sort();
+        targets
+    }
+
     fn apply_modules(&self, module_list: &[ModuleInfo]) {
         let mut system = FsNode::new_dir();
+
+        // Roots of partitions which can only be modified with the `root` mount API
+        let mut extra_roots: BTreeMap<&str, FsNode> = BTreeMap::new();
+        for part in EXTRA_PARTITIONS {
+            let real = Utf8CString::from(format!("/{part}"));
+            if let Ok(attr) = real.get_attr()
+                && attr.is_dir()
+            {
+                extra_roots.insert(part, FsNode::new_dir());
+            }
+        }
 
         // Create buffers for paths
         let mut buf1 = cstr::buf::dynamic(256);
@@ -735,19 +884,44 @@ impl MagiskD {
             if sys.module().exists() {
                 info!("{}: loading module files", &info.name);
                 system.collect(sys).log_ok();
+            } else {
+                drop(sys);
+            }
+
+            // New mount API: MODDIR/root/<partition>
+            let root_api = paths.append("root");
+            let has_root_api = root_api.module().exists();
+            drop(root_api);
+            if has_root_api {
+                info!("{}: loading new mount files api", &info.name);
+                let parts = ["system"]
+                    .into_iter()
+                    .chain(SECONDARY_PARTITION_NAMES)
+                    .chain(EXTRA_PARTITIONS);
+                for part in parts {
+                    let p = paths.append_root_part(part);
+                    if !p.module().exists() {
+                        continue;
+                    }
+                    let node = if part == "system" {
+                        Some(&mut system)
+                    } else if SECONDARY_PARTITION_NAMES.contains(&part) {
+                        // Treated as /system/<part>, extracted in step 3
+                        system
+                            .children()
+                            .map(|c| c.entry(part.to_string()).or_insert_with(FsNode::new_dir))
+                    } else {
+                        extra_roots.get_mut(part)
+                    };
+                    if let Some(node) = node {
+                        node.collect(p).log_ok();
+                    }
+                }
             }
         }
 
-        // Step 2: Inject custom files
-        //
-        // Magisk provides some built-in functionality that requires augmenting the filesystem.
-        // We expose several cmdline tools (e.g. su) into PATH.
-        // We directly inject file nodes into the virtual filesystem tree we built in the previous
-        // step, treating Magisk just like a special "module".
-
-        if get_magisk_tmp() != "/sbin" || get_path_env().split(":").all(|s| s != "/sbin") {
-            inject_magisk_bins(&mut system, self.is_emulator);
-        }
+        // Step 2: Magisk's own binaries (su, etc.) are not injected here. They are mounted
+        // dynamically after boot completes, see enable_mount_su().
 
         // Step 3: Extract all supported read-only partition roots
         //
@@ -772,6 +946,7 @@ impl MagiskD {
             }
         }
         roots.insert("system", system);
+        roots.extend(extra_roots);
 
         drop(paths);
         let mut paths = MountPaths::new(&mut buf1, &mut buf2);

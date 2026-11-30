@@ -176,6 +176,9 @@ static bool is_zygote(int pid){
 }
 
 static void check_zygote(){
+    // Only start tracing once MagiskSU is mounted, the same way as Kitsune
+    if (!MagiskD::Get().su_mounted()) return;
+
     bool system_server_started = false;
     vector<int> zygote_list;
 
