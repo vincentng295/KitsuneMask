@@ -1,9 +1,11 @@
-use crate::consts::{MODULEMNT, MODULEROOT, PREINITDEV, PREINITMIRR, WORKERDIR};
-use crate::ffi::{get_magisk_tmp, resolve_preinit_dir, switch_mnt_ns};
+use crate::consts::{
+    EARLYMNT, EARLYMNTNAME, MODULEMNT, MODULEROOT, PREINITDEV, PREINITMIRR, WORKERDIR,
+};
+use crate::ffi::{get_magisk_tmp, resolve_early_mount_dir, resolve_preinit_dir, switch_mnt_ns};
 use crate::resetprop::get_prop;
 use base::{
-    FsPathBuilder, LibcReturn, LoggedResult, MountInfo, ResultExt, Utf8CStr, Utf8CStrBuf, cstr,
-    debug, info, libc, parse_mount_info, warn,
+    FsPathBuilder, LibcReturn, LoggedResult, MountInfo, ResultExt, Utf8CStr, Utf8CStrBuf,
+    Utf8CString, cstr, debug, info, libc, parse_mount_info, warn,
 };
 use libc::{c_uint, dev_t, major};
 use nix::mount::MsFlags;
@@ -16,6 +18,25 @@ use std::path::{Path, PathBuf};
 // Linux allocated devices: 240-254 are reserved for LOCAL/EXPERIMENTAL use.
 const DYNAMIC_MAJOR_MIN: u32 = 240;
 const DYNAMIC_MAJOR_MAX: u32 = 254;
+
+// Make the writable early-mount.d directory available at $MAGISKTMP/.magisk/early-mount.d
+fn setup_early_mount_dir(base: &Utf8CStr, magisk_tmp: &Utf8CStr) {
+    let mut dir = resolve_early_mount_dir(base);
+    let dir = Utf8CStr::from_string(&mut dir);
+    let link = cstr::buf::default().join_path(magisk_tmp).join_path(EARLYMNT);
+    let r = || -> LoggedResult<()> {
+        dir.mkdirs(0o700)?;
+        Utf8CString::from(format!("{dir}/initrc.d")).mkdirs(0o700)?;
+        // Drop the read-only tmpfs copy created by magiskinit
+        link.unmount().ok();
+        link.remove().ok();
+        link.create_symlink_to(dir)?;
+        Ok(())
+    }();
+    if r.is_err() {
+        warn!("mount: unable to setup early-mount.d");
+    }
+}
 
 pub fn setup_preinit_dir() {
     let magisk_tmp = get_magisk_tmp();
@@ -55,6 +76,7 @@ pub fn setup_preinit_dir() {
                 }();
                 if r.is_ok() {
                     info!("* Found preinit dir: {}", preinit_dir);
+                    setup_early_mount_dir(target, magisk_tmp);
                     return;
                 }
             }
@@ -237,7 +259,10 @@ pub fn revert_unmount(pid: i32) {
 
     // Unmount Magisk tmpfs and mounts from module files
     for info in parse_mount_info("self") {
-        if info.source == "magisk" || info.root.starts_with("/adb/modules") {
+        if info.source == "magisk"
+            || info.source == EARLYMNTNAME
+            || info.root.starts_with("/adb/modules")
+        {
             targets.push(info.target);
         }
     }

@@ -128,6 +128,19 @@ void MagiskInit::mount_preinit_dir() noexcept {
             LOGD("preinit: %s\n", preinit_dir.data());
             xmount(preinit_dir.data(), PREINITMIRR, nullptr, MS_BIND, nullptr);
         }
+
+        // Copy early-mount files to a tmpfs, files will be bind mounted over the original
+        // partitions. We cannot bind mount directly from the preinit partition as it will
+        // make the partition unable to be unmounted.
+        string early_mnt_dir = resolve_early_mount_dir(MIRRDIR);
+        xmkdirs(EARLYMNT, 0);
+        xmount(EARLYMNTNAME, EARLYMNT, "tmpfs", 0, nullptr);
+        if (access(early_mnt_dir.data(), F_OK)) {
+            LOGW("empty early mount dir: %s\n", early_mnt_dir.data());
+        } else {
+            LOGD("early mount: %s\n", early_mnt_dir.data());
+            cp_afc(early_mnt_dir.data(), EARLYMNT);
+        }
         xumount2(MIRRDIR, MNT_DETACH);
     } else {
         PLOGE("Mount preinit %s", preinit_dev.c_str());
@@ -203,6 +216,60 @@ mount_root:
     return is_two_stage;
 }
 
+static bool is_symlink(const char *path) {
+    struct stat st{};
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+}
+
+static void simple_mount(const string &sdir, const string &ddir = "") {
+    auto dir = xopen_dir(sdir.data());
+    if (!dir) return;
+    for (dirent *entry; (entry = xreaddir(dir.get()));) {
+        string src = sdir + "/" + entry->d_name;
+        string dest = ddir + "/" + entry->d_name;
+        if (access(dest.data(), F_OK) == 0 && !is_symlink(dest.data())) {
+            if (entry->d_type == DT_LNK) {
+                continue;
+            } else if (entry->d_type == DT_DIR) {
+                // Recursive
+                simple_mount(src, dest);
+            } else {
+                LOGD("bind_mnt: %s <- %s\n", dest.data(), src.data());
+                xmount(src.data(), dest.data(), nullptr, MS_BIND, nullptr);
+            }
+        }
+    }
+}
+
+static void early_mount() {
+    // Nothing was prepared in mount_preinit_dir
+    if (access(EARLYMNT, F_OK)) return;
+
+    // Early mount files of modules
+    if (auto dir = open_dir(PREINITMIRR)) {
+        for (dirent *entry; (entry = xreaddir(dir.get()));) {
+            if (entry->d_name == "."sv || entry->d_name == ".."sv) continue;
+            auto emnt = PREINITMIRR "/"s + entry->d_name + "/early-mount";
+            if (access(emnt.data(), R_OK) == 0) {
+                LOGD("Loading module early mount files: [%s]\n", emnt.data());
+                cp_afc(emnt.data(), EARLYMNT);
+            }
+        }
+    }
+    xmount(nullptr, EARLYMNT, nullptr, MS_RDONLY | MS_REMOUNT, nullptr);
+
+    // TODO: support magic mount
+    if (access(EARLYMNT "/system", F_OK) == 0)
+        simple_mount(EARLYMNT "/system", "/system");
+#define EARLY_MNT(part) \
+    if (access(EARLYMNT "/system/" part, F_OK) == 0 && !is_symlink("/" part)) \
+        simple_mount(EARLYMNT "/system/" part, "/" part);
+    EARLY_MNT("vendor")
+    EARLY_MNT("product")
+    EARLY_MNT("system_ext")
+#undef EARLY_MNT
+}
+
 void MagiskInit::setup_tmp(const char *path) noexcept {
     LOGD("Setup Magisk tmp at %s\n", path);
     chdir("/data");
@@ -212,6 +279,7 @@ void MagiskInit::setup_tmp(const char *path) noexcept {
     xmkdir(WORKERDIR, 0);
 
     mount_preinit_dir();
+    early_mount();
 
     cp_afc(".backup/.magisk", MAIN_CONFIG);
     rm_rf(".backup");
@@ -222,6 +290,12 @@ void MagiskInit::setup_tmp(const char *path) noexcept {
     xsymlink("./magiskpolicy", "supolicy");
 
     xmount(".", path, nullptr, MS_BIND, nullptr);
+    if (access(EARLYMNT, F_OK) == 0) {
+        // Non-recursive bind mount does not carry the early-mount tmpfs
+        string early_dst = string(path) + "/" EARLYMNT;
+        xmkdirs(early_dst.data(), 0);
+        xmount(EARLYMNT, early_dst.data(), nullptr, MS_BIND, nullptr);
+    }
 
     chdir(path);
 

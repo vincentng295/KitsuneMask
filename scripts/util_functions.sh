@@ -583,6 +583,18 @@ copy_preinit_files() {
     cat $r
     echo
   done > $PREINITDIR/sepolicy.rule
+
+  # Copy early-mount files of all enabled modules
+  rm -rf $PREINITDIR/*/early-mount
+  for d in /data/adb/modules*/*; do
+    [ -d "$d/early-mount" ] || continue
+    [ -f $d/disable ] && continue
+    [ -f $d/remove ] && continue
+    [ -f $d/update ] && continue
+    local MODNAME=${d##*/}
+    mkdir -p "$PREINITDIR/$MODNAME"
+    cp -af "$d/early-mount" "$PREINITDIR/$MODNAME/early-mount"
+  done
 }
 
 #################
@@ -720,8 +732,8 @@ install_module() {
   fi
 
   # Copy over custom sepolicy rules
-  if [ -f $MODPATH/sepolicy.rule ]; then
-    ui_print "- Installing custom sepolicy rules"
+  if [ -f $MODPATH/sepolicy.rule ] || [ -d $MODPATH/early-mount ]; then
+    ui_print "- Installing custom sepolicy rules, early-mount files"
     copy_preinit_files
   fi
 

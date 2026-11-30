@@ -1,4 +1,4 @@
-use crate::consts::{MODULEMNT, MODULEROOT, MODULEUPGRADE, WORKERDIR};
+use crate::consts::{MODULEMNT, MODULEROOT, MODULEUPGRADE, PREINITMIRR, WORKERDIR};
 use crate::daemon::MagiskD;
 use crate::ffi::{ModuleInfo, exec_module_scripts, exec_script, get_magisk_tmp};
 use crate::mount::setup_module_mount;
@@ -638,6 +638,19 @@ pub fn remove_modules() {
     cstr!(MODULEROOT).remove_all().log_ok();
 }
 
+// Early mount files of a module are copied to the preinit partition, drop them when the
+// module is removed or disabled so they stop being applied on next boot
+fn clean_early_mount(name: &str) {
+    let path = cstr::buf::default()
+        .join_path(get_magisk_tmp())
+        .join_path(PREINITMIRR)
+        .join_path(name)
+        .join_path("early-mount");
+    if path.exists() {
+        path.remove_all().log_ok();
+    }
+}
+
 fn collect_modules() -> Vec<ModuleInfo> {
     let mut modules = Vec::new();
 
@@ -649,6 +662,7 @@ fn collect_modules() -> Vec<ModuleInfo> {
             if dir.contains_path(cstr!("uninstall.sh")) {
                 run_uninstall_script(name);
             }
+            clean_early_mount(name);
             dir.remove_all()?;
             e.unlink()?;
             return Ok(());
@@ -656,6 +670,7 @@ fn collect_modules() -> Vec<ModuleInfo> {
         dir.unlink_at(cstr!("update"), UnlinkatFlags::NoRemoveDir)
             .ok();
         if dir.contains_path(cstr!("disable")) {
+            clean_early_mount(name);
             return Ok(());
         }
         modules.push(ModuleInfo {

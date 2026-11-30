@@ -174,13 +174,14 @@ void MagiskInit::patch_fissiond(const char *tmp_path) noexcept {
     }
 }
 
-static void load_overlay_rc(const char *overlay) {
+static void load_overlay_rc(const char *overlay, bool should_unlink = true) {
     auto dir = open_dir(overlay);
     if (!dir) return;
 
     int dfd = dirfd(dir.get());
     // Do not allow overwrite init.rc
-    unlinkat(dfd, INIT_RC, 0);
+    if (should_unlink)
+        unlinkat(dfd, INIT_RC, 0);
 
     // '/' + name + '\0'
     char buf[NAME_MAX + 2];
@@ -190,14 +191,15 @@ static void load_overlay_rc(const char *overlay) {
             continue;
         }
         strscpy(buf + 1, entry->d_name, sizeof(buf) - 1);
-        if (access(buf, F_OK) == 0) {
+        if (should_unlink && access(buf, F_OK) == 0) {
             LOGD("Replace rc script [%s]\n", entry->d_name);
         } else {
             LOGD("Found rc script [%s]\n", entry->d_name);
             int rc = xopenat(dfd, entry->d_name, O_RDONLY | O_CLOEXEC);
             rc_list.push_back(full_read(rc));
             close(rc);
-            unlinkat(dfd, entry->d_name, 0);
+            if (should_unlink)
+                unlinkat(dfd, entry->d_name, 0);
         }
     }
 }
@@ -299,6 +301,7 @@ void MagiskInit::patch_ro_root() noexcept {
     }
 
     load_overlay_rc(ROOTOVL);
+    load_overlay_rc(EARLYMNT "/initrc.d", false);
     if (access(ROOTOVL "/sbin", F_OK) == 0) {
         // Move files in overlay.d/sbin into tmp_dir
         mv_path(ROOTOVL "/sbin", ".");
@@ -344,15 +347,18 @@ void MagiskInit::patch_rw_root() noexcept {
     rm_rf("/data/overlay.d");
     rm_rf("/.backup");
 
-    // Patch init.rc
-    if (patch_rc_scripts("/", "/sbin", true))
-        patch_fissiond("/sbin");
-
     xmkdir(PRE_TMPSRC, 0);
     xmount("tmpfs", PRE_TMPSRC, "tmpfs", 0, "mode=755");
     xmkdir(PRE_TMPDIR, 0);
     setup_tmp(PRE_TMPDIR);
     chdir(PRE_TMPDIR);
+
+    // Load rc scripts from early-mount.d before patching init.rc
+    load_overlay_rc(EARLYMNT "/initrc.d", false);
+
+    // Patch init.rc
+    if (patch_rc_scripts("/", "/sbin", true))
+        patch_fissiond("/sbin");
 
     // Extract overlay archives
     extract_files(true);

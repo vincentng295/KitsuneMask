@@ -11,6 +11,8 @@
 #define INTLROOT      ".magisk"
 #define MIRRDIR       INTLROOT "/mirror"
 #define PREINITMIRR   INTLROOT "/preinit"
+#define EARLYMNT      INTLROOT "/early-mount.d"
+#define EARLYMNTNAME  "early-mount.d/v2"
 #define DEVICEDIR     INTLROOT "/device"
 #define PREINITDEV    DEVICEDIR "/preinit"
 #define WORKERDIR     INTLROOT "/worker"

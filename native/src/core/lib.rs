@@ -128,6 +128,8 @@ pub mod ffi {
         fn get_magisk_tmp() -> Utf8CStrRef<'static>;
         #[cxx_name = "resolve_preinit_dir_rs"]
         fn resolve_preinit_dir(base_dir: Utf8CStrRef) -> String;
+        #[cxx_name = "resolve_early_mount_dir_rs"]
+        fn resolve_early_mount_dir(base_dir: Utf8CStrRef) -> String;
         fn check_key_combo() -> bool;
         fn unlock_blocks();
         fn fork_dont_care() -> i32;

@@ -93,3 +93,6 @@ inline Utf8CStr get_magisk_tmp_rs() { return get_magisk_tmp(); }
 inline rust::String resolve_preinit_dir_rs(Utf8CStr base_dir) {
     return resolve_preinit_dir(base_dir.c_str());
 }
+inline rust::String resolve_early_mount_dir_rs(Utf8CStr base_dir) {
+    return resolve_early_mount_dir(base_dir.c_str());
+}
