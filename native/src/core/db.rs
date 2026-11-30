@@ -84,6 +84,7 @@ impl DbEntryKey {
             DbEntryKey::SuMultiuserMode => "multiuser_mode",
             DbEntryKey::SuMntNs => "mnt_ns",
             DbEntryKey::DenylistConfig => "denylist",
+            DbEntryKey::SulistConfig => "sulist",
             DbEntryKey::BootloopCount => "bootloop",
             _ => "",
         }
@@ -237,6 +238,7 @@ impl MagiskD {
             DbEntryKey::SuMultiuserMode => MultiuserMode::default() as i32,
             DbEntryKey::SuMntNs => MntNsMode::default().repr,
             DbEntryKey::DenylistConfig => 0,
+            DbEntryKey::SulistConfig => 0,
             DbEntryKey::BootloopCount => 0,
             _ => -1,
         };

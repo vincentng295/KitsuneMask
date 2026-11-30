@@ -18,6 +18,9 @@ enum : int {
     REMOVE,
     LIST,
     STATUS,
+    ENFORCE_SULIST,
+    DISABLE_SULIST,
+    SULIST_STATUS,
 
     END
 };
@@ -33,12 +36,18 @@ enum : int {
     INVALID_PKG,
     NO_NS,
     ERROR,
+    SULIST_ENFORCED,
+    SULIST_NOT_ENFORCED,
+    SULIST_NO_DISABLE,
 
     END
 };
 }
 
 // CLI entries
+extern bool sulist_enabled;
+void update_sulist_config(bool enable);
+
 int enable_deny();
 int disable_deny();
 int add_list(int client);

@@ -1,6 +1,8 @@
-use crate::consts::{MODULEMNT, MODULEROOT, MODULEUPGRADE, PREINITMIRR, WORKERDIR};
+use crate::consts::{
+    INTERNAL_DIR, MAGISK_FILE_CON, MODULEMNT, MODULEROOT, MODULEUPGRADE, PREINITMIRR, WORKERDIR,
+};
 use crate::daemon::MagiskD;
-use crate::ffi::{ModuleInfo, exec_module_scripts, exec_script, get_magisk_tmp};
+use crate::ffi::{ModuleInfo, exec_module_scripts, exec_script, get_magisk_tmp, switch_mnt_ns};
 use crate::mount::setup_module_mount;
 use crate::resetprop::load_prop_file;
 use base::{
@@ -12,6 +14,7 @@ use nix::fcntl::OFlag;
 use nix::mount::{MsFlags, mount};
 use nix::unistd::UnlinkatFlags;
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::AsRawFd;
 use std::path::{Component, Path};
 
 const MAGISK_BIN_INJECT_PARTITIONS: [&Utf8CStr; 4] = [
@@ -743,9 +746,95 @@ impl MagiskD {
 
         // Recollect modules (module scripts could remove itself)
         let modules = collect_modules();
-        self.apply_modules(&modules);
+        self.apply_modules(&modules, true);
 
         self.module_list.set(modules).ok();
+    }
+
+    // SuList: give a process its own Magisk tmpfs and module mounts. It should be called in
+    // a forked child, as it enters the mount namespace of the target process.
+    pub fn sulist_mount(&self, pid: i32) {
+        let r = || -> LoggedResult<()> {
+            let tmp = get_magisk_tmp();
+            if tmp == "/sbin" {
+                // Not supported, see enable_deny()
+                return Ok(());
+            }
+
+            // Keep a handle on the original Magisk tmpfs, it is not reachable after
+            // switching mount namespace
+            let src_dir = Directory::open(tmp)?;
+            let src_fd = src_dir.as_raw_fd();
+
+            if switch_mnt_ns(pid) != 0 {
+                return Ok(());
+            }
+            debug!("sulist: handling PID=[{pid}]");
+
+            // Make sure none of our mounts leak out of this namespace
+            cstr!("/").set_mount_private(true)?;
+
+            // Magisk tmpfs
+            mount(
+                Some("magisk"),
+                tmp,
+                Some("tmpfs"),
+                MsFlags::empty(),
+                Some("mode=755"),
+            )
+            .log()?;
+            tmp.set_secontext(cstr!(MAGISK_FILE_CON)).log_ok();
+
+            // Copy binaries and create applet links
+            for name in ["magisk", "magiskpolicy"] {
+                let src = Utf8CString::from(format!("/proc/self/fd/{src_fd}/{name}"));
+                if !src.exists() {
+                    continue;
+                }
+                let dest = cstr::buf::default().join_path(tmp).join_path(name);
+                std::fs::copy(src.as_str(), dest.as_str()).log()?;
+                clone_attr(&src, &dest).log_ok();
+            }
+            for (link, target) in [
+                ("su", cstr!("./magisk")),
+                ("resetprop", cstr!("./magisk")),
+                ("supolicy", cstr!("./magiskpolicy")),
+            ] {
+                let l = cstr::buf::default().join_path(tmp).join_path(link);
+                l.create_symlink_to(target).log_ok();
+            }
+
+            // Internal directory, it is bind mounted on itself so everything inside
+            // can be dropped at once when we are done
+            let intl = cstr::buf::default().join_path(tmp).join_path(INTERNAL_DIR);
+            intl.mkdir(0o755)?;
+            intl.set_secontext(cstr!(MAGISK_FILE_CON)).log_ok();
+            intl.bind_mount_to(&intl, false)?;
+            setup_module_mount();
+
+            let worker = cstr::buf::default().join_path(tmp).join_path(WORKERDIR);
+            worker.mkdir(0)?;
+            mount(
+                Some("magisk"),
+                &*worker,
+                Some("tmpfs"),
+                MsFlags::empty(),
+                Some("mode=755"),
+            )
+            .log()?;
+            worker.set_mount_private(false).log_ok();
+
+            // Mount module files and MagiskSU
+            if let Some(modules) = self.module_list.get() {
+                self.apply_modules(modules, false);
+            }
+            let _ = self.mount_su();
+
+            // Hide the internal directory, mounts created from it stay alive
+            intl.unmount().log_ok();
+            Ok(())
+        }();
+        r.log_ok();
     }
 
     pub fn su_mounted(&self) -> bool {
@@ -836,7 +925,7 @@ impl MagiskD {
         targets
     }
 
-    fn apply_modules(&self, module_list: &[ModuleInfo]) {
+    fn apply_modules(&self, module_list: &[ModuleInfo], load_props: bool) {
         let mut system = FsNode::new_dir();
 
         // Roots of partitions which can only be modified with the `root` mount API
@@ -867,7 +956,7 @@ impl MagiskD {
 
             // Read props
             let prop = paths.append("system.prop");
-            if prop.module().exists() {
+            if load_props && prop.module().exists() {
                 load_prop_file(prop.module());
             }
             drop(prop);

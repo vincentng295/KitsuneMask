@@ -85,6 +85,7 @@ pub mod ffi {
         SuMultiuserMode,
         SuMntNs,
         DenylistConfig,
+        SulistConfig,
         BootloopCount,
     }
 
@@ -202,6 +203,8 @@ pub mod ffi {
         fn set_db_setting_for_cxx(&self, key: DbEntryKey, value: i32) -> bool;
         fn get_app_id(&self, pkg: &str) -> i32;
         fn su_mounted(&self) -> bool;
+        fn get_manager_uid(&self, user: i32) -> i32;
+        fn sulist_mount(&self, pid: i32);
 
         #[Self = MagiskD]
         #[cxx_name = "Get"]

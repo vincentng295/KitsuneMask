@@ -21,6 +21,9 @@ Actions:
    ls              Print the current denylist
    exec CMDs...    Execute commands in isolated mount
                    namespace and do all unmounts
+   sulist          Return the SuList status
+   sulist [enable|disable]
+                   Enable or disable SuList (needs reboot)
 
 )EOF");
     exit(1);
@@ -51,8 +54,19 @@ void denylist_handler(int client) {
     case DenyRequest::LIST:
         ls_list(client);
         return;
+    case DenyRequest::ENFORCE_SULIST:
+        update_sulist_config(true);
+        res = DenyResponse::OK;
+        break;
+    case DenyRequest::DISABLE_SULIST:
+        update_sulist_config(false);
+        res = DenyResponse::OK;
+        break;
     case DenyRequest::STATUS:
         res = denylist_enforced ? DenyResponse::ENFORCED : DenyResponse::NOT_ENFORCED;
+        break;
+    case DenyRequest::SULIST_STATUS:
+        res = sulist_enabled ? DenyResponse::SULIST_ENFORCED : DenyResponse::SULIST_NOT_ENFORCED;
         break;
     default:
         // Unknown request code
@@ -73,7 +87,7 @@ int denylist_cli(rust::Vec<rust::String> &args) {
     // End with nullptr
     argv.push_back(nullptr);
 
-    int req;
+    int req = -1;
     if (argv[0] == "enable"sv)
         req = DenyRequest::ENFORCE;
     else if (argv[0] == "disable"sv)
@@ -86,7 +100,18 @@ int denylist_cli(rust::Vec<rust::String> &args) {
         req = DenyRequest::LIST;
     else if (argv[0] == "status"sv)
         req = DenyRequest::STATUS;
-    else if (argv[0] == "exec"sv && argc > 1) {
+    else if (argv[0] == "sulist"sv) {
+        if (argc >= 2) {
+            if (argv[1] == "enable"sv)
+                req = DenyRequest::ENFORCE_SULIST;
+            else if (argv[1] == "disable"sv)
+                req = DenyRequest::DISABLE_SULIST;
+            else
+                usage();
+        } else {
+            req = DenyRequest::SULIST_STATUS;
+        }
+    } else if (argv[0] == "exec"sv && argc > 1) {
         xunshare(CLONE_NEWNS);
         xmount(nullptr, "/", nullptr, MS_PRIVATE | MS_REC, nullptr);
         revert_unmount();
@@ -117,6 +142,15 @@ int denylist_cli(rust::Vec<rust::String> &args) {
     case DenyResponse::ENFORCED:
         fprintf(stderr, "Denylist is enforced\n");
         goto return_code;
+    case DenyResponse::SULIST_NOT_ENFORCED:
+        fprintf(stderr, "SuList is not enforced\n");
+        goto return_code;
+    case DenyResponse::SULIST_ENFORCED:
+        fprintf(stderr, "SuList is enforced\n");
+        goto return_code;
+    case DenyResponse::SULIST_NO_DISABLE:
+        fprintf(stderr, "DenyList cannot be disabled because SuList is enforced\n");
+        return -1;
     case DenyResponse::ITEM_EXIST:
         fprintf(stderr, "Target already exists in denylist\n");
         goto return_code;
@@ -149,5 +183,9 @@ int denylist_cli(rust::Vec<rust::String> &args) {
     }
 
 return_code:
-    return req == DenyRequest::STATUS ? res != DenyResponse::ENFORCED : res != DenyResponse::OK;
+    if (req == DenyRequest::STATUS)
+        return res != DenyResponse::ENFORCED;
+    if (req == DenyRequest::SULIST_STATUS)
+        return res != DenyResponse::SULIST_ENFORCED;
+    return res != DenyResponse::OK;
 }

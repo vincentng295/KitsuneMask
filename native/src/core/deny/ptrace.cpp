@@ -351,10 +351,20 @@ static bool ino_equal(struct stat st, struct stat st2){
 }
 
 // Revert Magisk mounts in the target's mount namespace, then resume it
-static void revert_daemon(int pid) {
+static void revert_daemon(int pid, bool resume = true) {
     if (fork_dont_care() == 0) {
         revert_unmount(pid);
         // send resume signal
+        if (resume)
+            kill(pid, SIGCONT);
+        _exit(0);
+    }
+}
+
+// SuList: give the target its own Magisk tmpfs and mounts, then resume it
+static void mount_magisk_to_pid(int pid) {
+    if (fork_dont_care() == 0) {
+        MagiskD::Get().sulist_mount(pid);
         kill(pid, SIGCONT);
         _exit(0);
     }
@@ -407,7 +417,13 @@ static int check_pid(int pid) {
     detach_pid(pid);
     kill(pid, SIGSTOP);
 
-    revert_daemon(pid);
+    if (sulist_enabled) {
+        // The target is a process that should have Magisk
+        mount_magisk_to_pid(pid);
+    } else {
+        // The target is a process that should not see Magisk
+        revert_daemon(pid);
+    }
 
 not_target:
     detach_pid(pid);
@@ -431,6 +447,11 @@ static void new_zygote(int pid) {
         return;
 
     LOGI("proc_monitor: zygote PID=[%d]\n", pid);
+
+    // SuList: nothing is visible by default, so clean zygote and give Magisk
+    // only to the listed processes it forks afterwards
+    if (sulist_enabled)
+        revert_daemon(pid, false);
 
     // attach_zygote
     if (xptrace(PTRACE_ATTACH, pid) == -1)
@@ -567,6 +588,9 @@ void proc_monitor() {
                 //LOGD("proc_monitor: PID=[%d] UID=[%d]\n", pid, st.st_uid);
                 if ((st.st_uid % 100000) >= 90000) {
                     PTRACE_LOG("is isolated process\n");
+                    // Isolated processes never get Magisk in SuList mode
+                    if (sulist_enabled)
+                        goto DETACH_PROC;
                     goto CHECK_PROC;
                 }
 
