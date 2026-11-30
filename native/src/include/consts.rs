@@ -33,7 +33,9 @@ pub const MODULEMNT: &str = concatcp!(INTERNAL_DIR, "/modules");
 pub const WORKERDIR: &str = concatcp!(INTERNAL_DIR, "/worker");
 pub const BBPATH: &str = concatcp!(INTERNAL_DIR, "/busybox");
 pub const DEVICEDIR: &str = concatcp!(INTERNAL_DIR, "/device");
-pub const MAIN_SOCKET: &str = concatcp!(DEVICEDIR, "/socket");
+// magiskinit patches this constant with a random string of the same length
+// in the magisk binary it extracts. Do NOT change its length.
+pub const RANDOM_SOCKET_NAME: &str = "d30138f2310a9fb9c54a3e0c21f58591";
 pub const PREINITDEV: &str = concatcp!(DEVICEDIR, "/preinit");
 pub const LOG_PIPE: &str = concatcp!(DEVICEDIR, "/log");
 pub const ROOTOVL: &str = concatcp!(INTERNAL_DIR, "/rootdir");

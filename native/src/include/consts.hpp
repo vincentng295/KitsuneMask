@@ -20,7 +20,8 @@
 #define ROOTOVL       INTLROOT "/rootdir"
 #define SHELLPTS      INTLROOT "/pts"
 #define MAIN_CONFIG   INTLROOT "/config"
-#define MAIN_SOCKET   DEVICEDIR "/socket"
+// magiskinit patches this constant in the magisk binary with a random string of the same length
+#define RANDOM_SOCKET_NAME  "d30138f2310a9fb9c54a3e0c21f58591"
 
 constexpr const char *applet_names[] = { "su", "resetprop", nullptr };
 

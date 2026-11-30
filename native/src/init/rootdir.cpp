@@ -1,5 +1,7 @@
 #include <sys/mount.h>
 #include <libgen.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #include <sepolicy.hpp>
 #include <consts.hpp>
@@ -233,6 +235,23 @@ static void recreate_sbin(const char *mirror, bool use_bind_mount) {
     }
 }
 
+// Replace the socket name constant in the extracted magisk binary with a random one
+static void patch_socket_name(const char *path) {
+    static char rstr[sizeof(RANDOM_SOCKET_NAME)] = {};
+    if (rstr[0] == '\0') {
+        uint8_t rnd[(sizeof(RANDOM_SOCKET_NAME) - 1) / 2];
+        if (syscall(__NR_getrandom, rnd, sizeof(rnd), 0) != (long) sizeof(rnd)) {
+            int fd = xopen("/dev/urandom", O_RDONLY | O_CLOEXEC);
+            xxread(fd, rnd, sizeof(rnd));
+            close(fd);
+        }
+        for (size_t i = 0; i < sizeof(rnd); ++i)
+            sprintf(rstr + i * 2, "%02x", rnd[i]);
+    }
+    mmap_data bin(path, true);
+    bin.patch(RANDOM_SOCKET_NAME, rstr);
+}
+
 static void extract_files(bool sbin) {
     const char *magisk_xz = sbin ? "/sbin/magisk.xz" : "magisk.xz";
     const char *init_ld_xz = sbin ? "/sbin/init-ld.xz" : "init-ld.xz";
@@ -243,6 +262,7 @@ static void extract_files(bool sbin) {
         int fd = xopen("magisk", O_WRONLY | O_CREAT, 0755);
         unxz(fd, magisk);
         close(fd);
+        patch_socket_name("magisk");
     }
     if (access(init_ld_xz, F_OK) == 0) {
         mmap_data init_ld(init_ld_xz);

@@ -1,7 +1,7 @@
 use crate::bootstages::BootState;
 use crate::consts::{
     MAGISK_FILE_CON, MAGISK_FULL_VER, MAGISK_PROC_CON, MAGISK_VER_CODE, MAGISK_VERSION,
-    MAIN_CONFIG, MAIN_SOCKET, ROOTMNT, ROOTOVL,
+    MAIN_CONFIG, RANDOM_SOCKET_NAME, ROOTMNT, ROOTOVL,
 };
 use crate::db::Sqlite3;
 use crate::ffi::{
@@ -19,7 +19,7 @@ use crate::thread::ThreadPool;
 use base::const_format::concatcp;
 use base::{
     AtomicArc, BufReadExt, FileAttr, FsPathBuilder, LoggedResult, ReadExt, ResultExt, Utf8CStr,
-    Utf8CStrBuf, WriteExt, cstr, info, libc, log_err,
+    Utf8CStrBuf, Utf8CString, WriteExt, cstr, info, libc, log_err,
 };
 use nix::fcntl::OFlag;
 use nix::mount::MsFlags;
@@ -376,12 +376,15 @@ fn daemon_entry() {
     };
     MAGISKD.set(daemon).ok();
 
-    let sock_path = cstr::buf::new::<64>()
-        .join_path(get_magisk_tmp())
-        .join_path(MAIN_SOCKET);
+    // The socket lives outside of the magisk tmpfs so processes that get their own
+    // magisk tmpfs (e.g. SuList) can still reach the daemon
+    let sock_dir = main_socket_dir();
+    sock_dir.mkdirs(0o755).log_ok();
+    sock_dir.set_secontext(cstr!(MAGISK_FILE_CON)).log_ok();
+    let sock_path = main_socket_path();
     sock_path.remove().ok();
 
-    let Ok(sock) = UnixListener::bind(&sock_path).log() else {
+    let Ok(sock) = UnixListener::bind(sock_path.as_str()).log() else {
         exit(1);
     };
 
@@ -399,10 +402,16 @@ fn daemon_entry() {
     }
 }
 
+fn main_socket_dir() -> Utf8CString {
+    Utf8CString::from(format!("/storage/magisk:{RANDOM_SOCKET_NAME}"))
+}
+
+fn main_socket_path() -> Utf8CString {
+    Utf8CString::from(format!("/storage/magisk:{RANDOM_SOCKET_NAME}/socket"))
+}
+
 pub fn connect_daemon(code: RequestCode, create: bool) -> LoggedResult<UnixStream> {
-    let sock_path = cstr::buf::new::<64>()
-        .join_path(get_magisk_tmp())
-        .join_path(MAIN_SOCKET);
+    let sock_path = main_socket_path();
 
     fn send_request(code: RequestCode, mut socket: UnixStream) -> LoggedResult<UnixStream> {
         socket.write_pod(&code.repr).log_ok();
@@ -423,7 +432,7 @@ pub fn connect_daemon(code: RequestCode, create: bool) -> LoggedResult<UnixStrea
         }
     }
 
-    match UnixStream::connect(&sock_path) {
+    match UnixStream::connect(sock_path.as_str()) {
         Ok(socket) => send_request(code, socket),
         Err(e) => {
             if !create || !getuid().is_root() {
@@ -445,7 +454,7 @@ pub fn connect_daemon(code: RequestCode, create: bool) -> LoggedResult<UnixStrea
 
             // In the client, we keep retry and connect to the socket
             loop {
-                if let Ok(socket) = UnixStream::connect(&sock_path) {
+                if let Ok(socket) = UnixStream::connect(sock_path.as_str()) {
                     return send_request(code, socket);
                 } else {
                     std::thread::sleep(Duration::from_millis(100));
