@@ -147,7 +147,8 @@ impl MagiskD {
         let mut buf = cstr::buf::new::<32>();
         write!(buf, "/proc/{pid}/exe").ok();
         if let Ok(attr) = buf.follow_link().get_attr() {
-            attr.st.st_dev == self.exe_attr.st.st_dev && attr.st.st_ino == self.exe_attr.st.st_ino
+            // Copies of the binary (e.g. SuList) are on different filesystems, compare the size
+            attr.st.st_size == self.exe_attr.st.st_size
         } else {
             false
         }

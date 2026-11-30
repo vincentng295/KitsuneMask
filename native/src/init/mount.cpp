@@ -274,6 +274,13 @@ void MagiskInit::setup_tmp(const char *path) noexcept {
     LOGD("Setup Magisk tmp at %s\n", path);
     chdir("/data");
 
+    if (strcmp(path, "/sbin") == 0) {
+        // Make sure /sbin is in PATH so Magisk applets can be found
+        const char *env = getenv("PATH") ?: "";
+        if ((":"s + env + ":").find(":/sbin:") == string::npos)
+            setenv("PATH", ("/sbin:"s + env).data(), 1);
+    }
+
     xmkdir(INTLROOT, 0711);
     xmkdir(DEVICEDIR, 0711);
     xmkdir(WORKERDIR, 0);

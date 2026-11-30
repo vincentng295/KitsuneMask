@@ -16,6 +16,7 @@ use nix::unistd::UnlinkatFlags;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::AsRawFd;
 use std::path::{Component, Path};
+use std::process::Command;
 
 const MAGISK_BIN_INJECT_PARTITIONS: [&Utf8CStr; 4] = [
     cstr!("/system/"),
@@ -512,6 +513,7 @@ fn inject_magisk_bins(system: &mut FsNode, is_emulator: bool) {
         // Inject applet symlinks
         children.insert("su".to_string(), FsNode::MagiskLink);
         children.insert("resetprop".to_string(), FsNode::MagiskLink);
+        children.insert("magiskhide".to_string(), FsNode::MagiskLink);
         children.insert("supolicy".to_string(), FsNode::MagiskLink);
     }
 
@@ -704,6 +706,65 @@ fn clean_early_mount(name: &str) {
     }
 }
 
+// Module sepolicy.rule files are normally loaded by magiskinit from the preinit partition.
+// Rules that were never loaded (module files added or changed without a reboot) are applied
+// here right away, the preinit copy is synced afterwards by sync_preinit_sepolicy_rules().
+fn preinit_rule_path() -> String {
+    format!("{}/{}/sepolicy.rule", get_magisk_tmp(), PREINITMIRR)
+}
+
+fn read_module_rules(modules: &[ModuleInfo]) -> Vec<(String, String)> {
+    let mut names: Vec<&str> = modules.iter().map(|m| m.name.as_str()).collect();
+    names.sort();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let path = format!("{MODULEROOT}/{name}/sepolicy.rule");
+            std::fs::read_to_string(&path)
+                .ok()
+                .map(|content| (path, content))
+        })
+        .collect()
+}
+
+pub fn apply_pending_sepolicy_rules(modules: &[ModuleInfo]) {
+    let loaded = std::fs::read_to_string(preinit_rule_path()).unwrap_or_default();
+    let magiskpolicy = format!("{}/magiskpolicy", get_magisk_tmp());
+    for (path, content) in read_module_rules(modules) {
+        let rule = content.trim();
+        if rule.is_empty() || loaded.contains(rule) {
+            continue;
+        }
+        info!("sepolicy: applying [{path}]");
+        let ok = Command::new(&magiskpolicy)
+            .args(["--live", "--apply", &path])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            warn!("sepolicy: failed to apply [{path}]");
+        }
+    }
+}
+
+// Same format as copy_preinit_files() in util_functions.sh
+pub fn sync_preinit_sepolicy_rules(modules: &[ModuleInfo]) {
+    let path = preinit_rule_path();
+    // The preinit directory is not available on every device
+    if !Path::new(&path).parent().is_some_and(|p| p.exists()) {
+        return;
+    }
+    let mut all = String::new();
+    for (_, content) in read_module_rules(modules) {
+        all.push_str(&content);
+        all.push('\n');
+    }
+    let loaded = std::fs::read_to_string(&path).unwrap_or_default();
+    if loaded != all {
+        info!("sepolicy: refresh preinit rules");
+        std::fs::write(&path, all).log_ok();
+    }
+}
+
 fn collect_modules() -> Vec<ModuleInfo> {
     let mut modules = Vec::new();
 
@@ -746,6 +807,7 @@ impl MagiskD {
 
         // Recollect modules (module scripts could remove itself)
         let modules = collect_modules();
+        apply_pending_sepolicy_rules(&modules);
         self.apply_modules(&modules, true);
 
         self.module_list.set(modules).ok();
@@ -798,6 +860,7 @@ impl MagiskD {
             for (link, target) in [
                 ("su", cstr!("./magisk")),
                 ("resetprop", cstr!("./magisk")),
+                ("magiskhide", cstr!("./magisk")),
                 ("supolicy", cstr!("./magiskpolicy")),
             ] {
                 let l = cstr::buf::default().join_path(tmp).join_path(link);

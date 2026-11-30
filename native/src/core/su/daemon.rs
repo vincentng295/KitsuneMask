@@ -47,6 +47,9 @@ impl Default for SuInfo {
     }
 }
 
+#[cfg(debug_assertions)]
+const AID_SHELL: i32 = 2000;
+
 impl SuInfo {
     fn allow(uid: i32) -> SuInfo {
         let settings = RootSettings {
@@ -154,6 +157,12 @@ impl MagiskD {
     fn get_su_info(&self, uid: i32) -> Arc<SuInfo> {
         if uid == AID_ROOT {
             return Arc::new(SuInfo::allow(AID_ROOT));
+        }
+
+        // Grant root to shell by default on debug builds
+        #[cfg(debug_assertions)]
+        if uid == AID_SHELL {
+            return Arc::new(SuInfo::allow(AID_SHELL));
         }
 
         let cached = self.cached_su_info.load();

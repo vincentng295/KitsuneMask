@@ -6,7 +6,7 @@ use crate::ffi::{
     get_magisk_tmp, initialize_denylist,
 };
 use crate::logging::setup_logfile;
-use crate::module::disable_modules;
+use crate::module::{disable_modules, sync_preinit_sepolicy_rules};
 use crate::mount::{clean_mounts, setup_preinit_dir};
 use crate::resetprop::get_prop;
 use crate::selinux::restorecon;
@@ -187,6 +187,9 @@ impl MagiskD {
         }
 
         setup_preinit_dir();
+        if let Some(modules) = self.module_list.get() {
+            sync_preinit_sepolicy_rules(modules);
+        }
     }
 
     pub fn boot_stage_handler(&self, client: UnixStream, code: RequestCode) {
