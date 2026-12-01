@@ -3,7 +3,6 @@ package com.topjohnwu.magisk.test
 import android.os.ParcelFileDescriptor.AutoCloseInputStream
 import androidx.annotation.Keep
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.topjohnwu.magisk.core.Info
 import com.topjohnwu.magisk.core.di.ServiceLocator
 import com.topjohnwu.magisk.core.model.su.SuPolicy
 import kotlinx.coroutines.runBlocking
@@ -20,11 +19,6 @@ class SmokeTest : TestCommon {
         @BeforeClass
         @JvmStatic
         fun before() = TestCommon.prerequisite()
-    }
-
-    @Test
-    fun testZygisk() {
-        assertTrue("Zygisk should be enabled", Info.isZygiskEnabled)
     }
 
     @Test

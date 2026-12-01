@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_sulist">SuList</string>
+    <string name="settings_sulist_title">实现 SuList</string>
+    <string name="settings_sulist_summary">只有白名单进程才能调用 Magisk root 访问</string>
+    <string name="settings_sulist_config_title">配置 SuList</string>
+    <string name="settings_sulist_config_summary">选择要列入白名单的进程</string>
+    <string name="settings_sulist_error_denylist">此功能需要启用 DenyList</string>
+</resources>

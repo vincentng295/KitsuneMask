@@ -83,7 +83,7 @@ fun SettingsScreen(
         onSaveDownloadPath = viewModel::saveDownloadPath,
         onToggleRandomPackageName = viewModel::setRandomPackageName,
         onCreateHosts = viewModel::createHosts,
-        onToggleZygisk = viewModel::toggleZygisk,
+        onToggleSulist = viewModel::toggleSulist,
         onToggleDenyList = viewModel::toggleDenyList,
         // Drop taps while a screen transition runs, so a quick second tap can't push again
         onNavigateToDenyList = dropUnlessResumed { viewModel.navigateToDenyList() },
@@ -117,7 +117,7 @@ fun SettingsContent(
     onSaveDownloadPath: (String) -> Unit,
     onToggleRandomPackageName: (Boolean) -> Unit,
     onCreateHosts: () -> Unit,
-    onToggleZygisk: (Boolean) -> Unit,
+    onToggleSulist: (Boolean) -> Unit,
     onToggleDenyList: (Boolean) -> Unit,
     onNavigateToDenyList: () -> Unit,
     onToggleSuAuth: (Boolean) -> Unit,
@@ -206,7 +206,7 @@ fun SettingsContent(
                         MagiskSection(
                             uiState = uiState,
                             onCreateHosts = onCreateHosts,
-                            onToggleZygisk = onToggleZygisk,
+                            onToggleSulist = onToggleSulist,
                             onToggleDenyList = onToggleDenyList,
                             onNavigateToDenyList = onNavigateToDenyList,
                         )
@@ -395,7 +395,7 @@ private fun AppSettingsSection(
 private fun MagiskSection(
     uiState: SettingsUiState,
     onCreateHosts: () -> Unit,
-    onToggleZygisk: (Boolean) -> Unit,
+    onToggleSulist: (Boolean) -> Unit,
     onToggleDenyList: (Boolean) -> Unit,
     onNavigateToDenyList: () -> Unit,
     modifier: Modifier = Modifier
@@ -413,23 +413,7 @@ private fun MagiskSection(
             onClick = onCreateHosts
         )
 
-        if (uiState.isZygiskSupported) {
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-
-            // Zygisk
-            SettingsSwitch(
-                title = stringResource(CoreR.string.zygisk),
-                summary = stringResource(
-                    if (uiState.isZygiskPendingReboot) CoreR.string.reboot_apply_change
-                    else CoreR.string.settings_zygisk_summary
-                ),
-                checked = uiState.zygiskEnabled,
-                onCheckedChange = onToggleZygisk
-            )
-
+        if (uiState.isDenyListSupported) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -448,10 +432,36 @@ private fun MagiskSection(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
             )
 
-            // DenyList Config
+            // SuList
+            SettingsSwitch(
+                title = stringResource(CoreR.string.settings_sulist_title),
+                summary = stringResource(
+                    when {
+                        !uiState.denyListEnabled -> CoreR.string.settings_sulist_error_denylist
+                        uiState.isSulistPendingReboot -> CoreR.string.reboot_apply_change
+                        else -> CoreR.string.settings_sulist_summary
+                    }
+                ),
+                checked = uiState.sulistEnabled,
+                enabled = uiState.denyListEnabled,
+                onCheckedChange = onToggleSulist
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+
+            // DenyList / SuList Config
             SettingsArrow(
-                title = stringResource(CoreR.string.settings_denylist_config_title),
-                summary = stringResource(CoreR.string.settings_denylist_config_summary),
+                title = stringResource(
+                    if (uiState.isSulistActive) CoreR.string.settings_sulist_config_title
+                    else CoreR.string.settings_denylist_config_title
+                ),
+                summary = stringResource(
+                    if (uiState.isSulistActive) CoreR.string.settings_sulist_config_summary
+                    else CoreR.string.settings_denylist_config_summary
+                ),
                 onClick = onNavigateToDenyList
             )
         }

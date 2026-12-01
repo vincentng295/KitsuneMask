@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_sulist">SUList</string>
+    <string name="settings_sulist_title">Использовать SUList</string>
+    <string name="settings_sulist_summary">Только процессы из SUList могут получать root-доступ от Magisk</string>
+    <string name="settings_sulist_config_title">Настроить SUList</string>
+    <string name="settings_sulist_config_summary">Выберите процессы, которые должны быть включены в SUList</string>
+    <string name="settings_sulist_error_denylist">Эта функция требует включения DenyList</string>
+</resources>

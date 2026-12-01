@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
-import com.topjohnwu.magisk.core.R as CoreR
 
 data class ModuleItem(
     val module: LocalModule,
@@ -38,20 +37,10 @@ data class ModuleItem(
     val updateReady get() = module.outdated && !isRemoved && isEnabled
 
     init {
-        val isZygisk = module.isZygisk
-        val isRiru = module.isRiru
-        val zygiskUnloaded = isZygisk && module.zygiskUnloaded
-
-        showNotice = zygiskUnloaded ||
-            (Info.isZygiskEnabled && isRiru) ||
-            (!Info.isZygiskEnabled && isZygisk)
-        showAction = module.hasAction && !showNotice
-        noticeText =
-            when {
-                zygiskUnloaded -> CoreR.string.zygisk_module_unloaded.asText()
-                isRiru -> CoreR.string.suspend_text_riru.asText(CoreR.string.zygisk.asText())
-                else -> CoreR.string.suspend_text_zygisk.asText(CoreR.string.zygisk.asText())
-            }
+        // Zygisk is not built in, modules that need it ship their own implementation
+        showNotice = false
+        showAction = module.hasAction
+        noticeText = "".asText()
     }
 }
 

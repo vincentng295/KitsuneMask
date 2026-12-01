@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.topjohnwu.magisk.ui.component.AppIcon
 import com.topjohnwu.magisk.ui.component.AppSortFilterActions
 import com.topjohnwu.magisk.ui.component.verticalScrollbar
+import com.topjohnwu.magisk.core.Info
 import com.topjohnwu.magisk.core.R as CoreR
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +107,14 @@ fun DenyListScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(CoreR.string.denylist)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (Info.isSulistEnabled) CoreR.string.settings_sulist
+                            else CoreR.string.denylist
+                        )
+                    )
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = {

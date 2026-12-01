@@ -389,7 +389,7 @@ private fun NoticeCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(CoreR.string.home_notice_content),
+                text = stringResource(CoreR.string.home_notice_unofficial_magisk),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier
@@ -622,8 +622,8 @@ private fun StatusCard(
 ) {
     val statuses = listOf(
         StatusInfo(
-            label = stringResource(CoreR.string.zygisk),
-            status = stringResource(if (Info.isZygiskEnabled) CoreR.string.enabled else CoreR.string.disabled)
+            label = stringResource(CoreR.string.settings_sulist),
+            status = stringResource(if (Info.isSulistEnabled) CoreR.string.enabled else CoreR.string.disabled)
         ),
         StatusInfo(
             label = stringResource(CoreR.string.ramdisk),
@@ -755,6 +755,9 @@ private val developers = listOf(
     DeveloperInfo("canyie", listOf(
         LinkInfo(CoreR.string.twitter, CoreR.drawable.ic_twitter, "https://x.com/canyie2977"),
         LinkInfo(CoreR.string.github, CoreR.drawable.ic_github, "https://github.com/canyie"),
+    )),
+    DeveloperInfo("HuskyDG", listOf(
+        LinkInfo(CoreR.string.github, CoreR.drawable.ic_github, "https://github.com/HuskyDG"),
     )),
 )
 

@@ -40,7 +40,7 @@ class SettingsViewModel : BaseViewModel() {
         val isCustomChannel = updateIndex == Config.Value.CUSTOM_CHANNEL
 
         return SettingsUiState(
-            isZygiskSupported = Const.Version.atLeast_24_0(),
+            isDenyListSupported = Const.Version.atLeast_24_0(),
             isSuRestrictSupported = Const.Version.atLeast_30_1(),
             isMultiuserSupported = !Info.isHeadlessSystemUser,
             isMultiuserEditable = Const.USER_ID == 0,
@@ -61,8 +61,9 @@ class SettingsViewModel : BaseViewModel() {
             downloadPathDisplay = MediaStoreUtils.fullPath(Config.downloadDir),
             randomPackageNameEnabled = Config.randName,
 
-            zygiskEnabled = Config.zygisk,
-            isZygiskPendingReboot = Config.zygisk != Info.isZygiskEnabled,
+            sulistEnabled = Config.sulist,
+            isSulistActive = Info.isSulistEnabled,
+            isSulistPendingReboot = Config.sulist != Info.isSulistEnabled,
             denyListEnabled = Config.denyList,
 
             selectedMultiuserModeIndex = Config.suMultiuserMode,
@@ -175,13 +176,13 @@ class SettingsViewModel : BaseViewModel() {
         }
     }
 
-    fun toggleZygisk(enabled: Boolean) {
-        Config.zygisk = enabled
-        val isMismatch = enabled != Info.isZygiskEnabled
+    fun toggleSulist(enabled: Boolean) {
+        Config.sulist = enabled
+        val isMismatch = enabled != Info.isSulistEnabled
         _uiState.update {
             it.copy(
-                zygiskEnabled = enabled,
-                isZygiskPendingReboot = isMismatch,
+                sulistEnabled = enabled,
+                isSulistPendingReboot = isMismatch,
             )
         }
         if (isMismatch) {

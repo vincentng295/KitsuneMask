@@ -44,7 +44,8 @@ object Info {
         private set
     var isVendorBoot = false
         private set
-    @JvmField val isZygiskEnabled = System.getenv("ZYGISK_ENABLED") == "1"
+    var isSulistEnabled = false
+        private set
     @JvmStatic val isFDE get() = crypto == "block"
     @JvmStatic var ramdisk = false
         private set
@@ -97,6 +98,7 @@ object Info {
                 runCatching { fastCmd("magisk -V").toInt() }.getOrDefault(-1)
             )
             Config.denyList = fastCmdResult(shell, "magisk --denylist status")
+            isSulistEnabled = fastCmdResult(shell, "magisk --denylist sulist")
         }
 
         val map = mutableMapOf<String, String>()

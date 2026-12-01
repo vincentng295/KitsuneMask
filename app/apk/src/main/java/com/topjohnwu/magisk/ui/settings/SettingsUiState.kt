@@ -13,7 +13,7 @@ data class SettingsUiState(
     val hasRootSections: Boolean = false,
     val isMagiskInstalled: Boolean = false,
     val isSuperUserAvailable: Boolean = false,
-    val isZygiskSupported: Boolean = false,
+    val isDenyListSupported: Boolean = false,
     val isSuRestrictSupported: Boolean = false,
     val isMultiuserSupported: Boolean = false,
     val isMultiuserEditable: Boolean = false,
@@ -38,8 +38,9 @@ data class SettingsUiState(
     val randomPackageNameEnabled: Boolean = true,
 
     // Magisk Section
-    val zygiskEnabled: Boolean = false,
-    val isZygiskPendingReboot: Boolean = false,
+    val sulistEnabled: Boolean = false,
+    val isSulistActive: Boolean = false,
+    val isSulistPendingReboot: Boolean = false,
     val denyListEnabled: Boolean = false,
 
     // Superuser Section

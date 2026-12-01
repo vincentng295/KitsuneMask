@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_sulist">SuList</string>
+    <string name="settings_sulist_title">Thực thi SuList</string>
+    <string name="settings_sulist_summary">Chỉ các tiến trình trên danh sách trắng mới có thể gọi quyền truy cập root Magisk</string>
+    <string name="settings_sulist_config_title">Định cấu hình SuList</string>
+    <string name="settings_sulist_config_summary">Chọn các quy trình để đưa vào danh sách trắng</string>
+    <string name="settings_sulist_error_denylist">Tính năng này cần bật DenyList</string>
+</resources>
