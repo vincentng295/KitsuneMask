@@ -19,6 +19,7 @@ LOCAL_SRC_FILES := \
     core/scripting.cpp \
     core/sqlite.cpp \
     core/utils.cpp \
+    core/sbin.cpp \
     core/core-rs.cpp \
     core/resetprop/sys.cpp \
     core/su/su.cpp \

@@ -3,7 +3,8 @@ use crate::logging::setup_klog;
 use crate::mount::is_rootfs;
 use crate::twostage::hexpatch_init_for_second_stage;
 use base::libc::{basename, getpid, mount, umask};
-use base::{LibcReturn, LoggedResult, ResultExt, cstr, info, raw_cstr};
+use base::{LibcReturn, LoggedResult, ResultExt, Utf8CStr, cstr, info, raw_cstr};
+use magiskpolicy::ffi::SePolicy;
 use std::ffi::{CStr, c_char};
 use std::ptr::null;
 
@@ -189,6 +190,19 @@ pub unsafe extern "C" fn main(
 
         if CStr::from_ptr(name) == c"magisk" {
             return magisk_proxy_main(argc, argv);
+        }
+
+        // magiskinit --patch-sepol IN [OUT]: patch a sepolicy file with the Magisk rules
+        if argc > 2 && CStr::from_ptr(*argv.offset(1)) == c"--patch-sepol" {
+            let input = Utf8CStr::from_cstr(CStr::from_ptr(*argv.offset(2))).unwrap();
+            let output = if argc > 3 {
+                Utf8CStr::from_cstr(CStr::from_ptr(*argv.offset(3))).unwrap()
+            } else {
+                input
+            };
+            let mut sepol = SePolicy::from_file(input);
+            sepol.magisk_rules();
+            return if sepol.to_file(output) { 0 } else { 2 };
         }
 
         if getpid() == 1 {

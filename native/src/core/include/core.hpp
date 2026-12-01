@@ -28,6 +28,9 @@ struct ModuleInfo;
 // Utils
 const char *get_magisk_tmp();
 void unlock_blocks();
+int mount_sbin();
+int setup_sbin(Utf8CStr src_dir, Utf8CStr tmp);
+void install_applets(Utf8CStr path);
 bool check_key_combo();
 int fork_dont_care();
 int fork_no_orphan();

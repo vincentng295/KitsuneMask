@@ -1,6 +1,9 @@
 #include <libgen.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
+#include <consts.hpp>
 #include <core.hpp>
 
 using namespace std;
@@ -54,6 +57,22 @@ int main(int argc, char *argv[]) {
     }
 
     if (argv0 == "magisk" || argv0 == "magisk32" || argv0 == "magisk64") {
+        if (argc > 2 && argv[1] == "--auto-selinux"sv) {
+            // Switch to a SELinux context that is allowed to do everything
+            int fd = open("/proc/self/attr/current", O_RDWR | O_CLOEXEC);
+            if (fd >= 0) {
+                if (write(fd, MAGISK_PROC_CON, sizeof(MAGISK_PROC_CON)) <= 0 &&
+                    // Fall back to the root domain if the magisk one is not available yet
+                    write(fd, "u:r:su:s0", sizeof("u:r:su:s0")) <= 0) {
+                    fprintf(stderr, "Unable to switch SELinux context\n");
+                }
+                close(fd);
+            }
+            // Drop "--auto-selinux" and keep the program name
+            argv[1] = argv[0];
+            --argc;
+            ++argv;
+        }
         if (argc > 1 && argv[1][0] != '-') {
             // Calling applet with "magisk [applet] args..."
             --argc;

@@ -1,6 +1,9 @@
 use crate::consts::{APPLET_NAMES, MAGISK_VER_CODE, MAGISK_VERSION, POST_FS_DATA_WAIT_TIME};
 use crate::daemon::connect_daemon;
-use crate::ffi::{RequestCode, denylist_cli, get_magisk_tmp, install_module, unlock_blocks};
+use crate::ffi::{
+    RequestCode, denylist_cli, get_magisk_tmp, install_applets, install_module, mount_sbin,
+    setup_sbin, unlock_blocks,
+};
 use crate::mount::find_preinit_device;
 use crate::selinux::restorecon;
 use crate::socket::{Decodable, Encodable};
@@ -33,6 +36,11 @@ Advanced Options (Internal APIs):
                              post-fs-data, service, boot-complete, zygote-restart
    --unlock-blocks           set BLKROSET flag to OFF for all block devices
    --restorecon              restore selinux context on Magisk files
+   --mount-sbin              mount a tmpfs on /sbin and recreate its content
+   --setup-sbin SRC [TMP]    setup the Magisk tmpfs (/sbin or /debug_ramdisk) with the
+                             binaries in SRC, used by the system mode install
+   --install [PATH]          create applet symlinks in PATH (default: Magisk tmpfs)
+   --auto-selinux ARGS       switch to a usable SELinux context, then run ARGS
    --clone-attr SRC DEST     clone permission, owner, and selinux context
    --clone SRC DEST          clone SRC to DEST
    --sqlite SQL              exec SQL commands to Magisk database
@@ -70,6 +78,9 @@ enum MagiskAction {
     ZygoteRestart(ZygoteRestart),
     UnlockBlocks(UnlockBlocks),
     RestoreCon(RestoreCon),
+    MountSbin(MountSbin),
+    SetupSbin(SetupSbin),
+    Install(InstallApplets),
     CloneAttr(CloneAttr),
     CloneFile(CloneFile),
     Sqlite(Sqlite),
@@ -139,6 +150,26 @@ struct UnlockBlocks {}
 #[derive(FromArgs)]
 #[argh(subcommand, name = "--restorecon")]
 struct RestoreCon {}
+
+#[derive(FromArgs)]
+#[argh(subcommand, name = "--mount-sbin")]
+struct MountSbin {}
+
+#[derive(FromArgs)]
+#[argh(subcommand, name = "--setup-sbin")]
+struct SetupSbin {
+    #[argh(positional)]
+    src: Utf8CString,
+    #[argh(positional)]
+    tmp: Option<Utf8CString>,
+}
+
+#[derive(FromArgs)]
+#[argh(subcommand, name = "--install")]
+struct InstallApplets {
+    #[argh(positional)]
+    path: Option<Utf8CString>,
+}
 
 #[derive(FromArgs)]
 #[argh(subcommand, name = "--clone-attr")]
@@ -240,6 +271,20 @@ impl MagiskAction {
             }
             UnlockBlocks(_) => {
                 unlock_blocks();
+            }
+            MountSbin(_) => {
+                return Ok(mount_sbin());
+            }
+            SetupSbin(args) => {
+                let tmp = args.tmp.unwrap_or_else(|| Utf8CString::from("/sbin"));
+                return Ok(setup_sbin(&args.src, &tmp));
+            }
+            Install(args) => {
+                let path = args.path.unwrap_or_else(|| {
+                    let tmp = get_magisk_tmp();
+                    Utf8CString::from(if tmp.is_empty() { "/sbin" } else { tmp.as_str() })
+                });
+                install_applets(&path);
             }
             RestoreCon(_) => {
                 restorecon();

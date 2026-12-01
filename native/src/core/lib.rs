@@ -133,6 +133,9 @@ pub mod ffi {
         fn resolve_early_mount_dir(base_dir: Utf8CStrRef) -> String;
         fn check_key_combo() -> bool;
         fn unlock_blocks();
+        fn mount_sbin() -> i32;
+        fn setup_sbin(src_dir: Utf8CStrRef, tmp: Utf8CStrRef) -> i32;
+        fn install_applets(path: Utf8CStrRef);
         fn fork_dont_care() -> i32;
         fn set_nice_name(name: Utf8CStrRef);
         fn update_deny_flags(uid: i32, process: &str, flags: &mut u32);
