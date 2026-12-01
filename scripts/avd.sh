@@ -297,7 +297,7 @@ live_test_main() {
   local apks=($(print_apks "$@"))
   for apk in "${apks[@]}"; do
     # Cleanup
-    adb shell pm uninstall com.topjohnwu.magisk || true
+    adb shell pm uninstall com.huskydg.magisk || true
     adb shell /system/xbin/su 0 rm -rf /data/adb/modules
 
     # "Install" Magisk
@@ -320,7 +320,7 @@ app_test_main() {
   local app="$pkg/$pkg.AppTestRunner"
   for apk in "${apks[@]}"; do
     # Cleanup
-    adb shell pm uninstall com.topjohnwu.magisk || true
+    adb shell pm uninstall com.huskydg.magisk || true
     adb install --user current -r -g $apk
     adb install --user current -r -g out/test.apk
     am_instrument '.AppTest' $app
