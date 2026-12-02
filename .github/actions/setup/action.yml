@@ -7,6 +7,31 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # Cloudflare WARP gives the runner a different egress IP (v4 + v6) so it is not
+    # stuck behind the shared GitHub IPv4 range that Maven Central keeps rate-limiting
+    # (HTTP 429). Must be "dual": github.com has no IPv6, so "ipv6" alone would break
+    # checkout/downloads. Best-effort: the build continues without it if WARP fails.
+    - name: Set up WARP (dual stack)
+      id: warp
+      if: runner.os == 'Linux'
+      continue-on-error: true
+      uses: fscarmen/warp-on-actions@v1.1
+      with:
+        stack: dual
+
+    # JVMs prefer IPv4 addresses by default. Only flip that when IPv6 really works,
+    # otherwise Java would try an unreachable v6 address first.
+    - name: Prefer IPv6
+      if: runner.os == 'Linux' && steps.warp.outcome == 'success'
+      shell: bash
+      run: |
+        if curl -6 -fsS -m 15 -o /dev/null https://repo.maven.apache.org/maven2/; then
+          echo "IPv6 OK: $(curl -6 -fsS -m 10 https://api64.ipify.org || true)"
+          echo "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv6Addresses=true ${JAVA_TOOL_OPTIONS:-}" >> "$GITHUB_ENV"
+        else
+          echo "::warning::WARP is up but IPv6 to Maven Central failed, keeping IPv4 preference"
+        fi
+
     - name: Set up JDK 25
       uses: actions/setup-java@v5
       with:
